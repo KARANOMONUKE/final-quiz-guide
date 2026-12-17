@@ -698,15 +698,78 @@
   requestAnimationFrame(loop);
 
   // カメラが使えない環境向け：写真を撮って判定
+  // ===== Claude による写真判定（Claude 上で開いたときだけ使える） =====
+  // 物そのもの、または答えの言葉を書いた紙が写っていれば正解とする。
+  var AI_HINT = {
+    1: "粟（あわ）。粟の実物・粟の粒・粟の袋",
+    2: "一円（1円玉）。1円硬貨",
+    3: "器（うつわ）。漢字「器」の立体模型、または茶碗や皿などの器そのもの",
+    4: "XO。XO醤の瓶やパッケージ、またはO（マル）とX（バツ）を組み合わせたもの",
+    5: "岡田。「岡田」と書かれた名札",
+    6: "釜（かま）。羽釜・炊飯用の釜",
+    7: "木（き）。木片・木の枝・積み木など木そのもの",
+    8: "車（くるま）。自動車の模型やおもちゃの車",
+    9: "京王（京王電鉄）。京王線の路線図・切符・京王のロゴが入ったもの",
+    10: "米（こめ）。米粒・米袋",
+    11: "皿（さら）。皿そのもの",
+    12: "しし（獅子・ライオン）。ライオンや獅子の人形・絵",
+    13: "スペード。トランプのスペードのカード、またはスペードのマーク"
+  };
+  var samplePromise = null;
+  function getSample() {
+    if (!samplePromise) {
+      samplePromise = (window.claude && window.claude.use) ? window.claude.use("sample").catch(function () { return null; }) : Promise.resolve(null);
+    }
+    return samplePromise;
+  }
+  if (window.claude && window.claude.use) getSample();
+  function toJpeg(img, maxSide) {
+    var sc = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    var c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(function (res) { c.toBlob(res, "image/jpeg", .85); });
+  }
+  function aiJudge(img, step) {
+    var expected = step.final
+      ? ("アルファベット4文字「" + FINAL[state.pattern].answer + "」。紙やカードなどにこの4文字がこの順で書かれたもの")
+      : AI_HINT[step.q.n];
+    showStatus("Claude が写真を確認しています…");
+    return getSample().then(function (sample) {
+      if (!sample) throw { code: "none" };
+      return toJpeg(img, 1024).then(function (blob) {
+        var prompt = "あなたは謎解き公演の解答判定係です。参加者がタブレットのカメラで撮った写真が1枚あります。\n" +
+          "正解：" + expected + "\n" +
+          "正解の物そのもの、または正解の言葉をはっきり書いた紙・カードが、写真の主な被写体として写っていれば正解です。" +
+          "別の物、別の言葉、何が写っているか分からない写真は不正解です。左右が反転している文字も、文字として読めれば正解に数えます。\n" +
+          "次のJSONだけを返してください：{\"correct\": true か false, \"seen\": \"写っている物を日本語で短く\"}";
+        return sample.json(prompt, { images: [blob], modelTier: "default" });
+      });
+    });
+  }
+
   function judgePhoto(file) {
     showStatus("写真を確認しています…");
     var url = URL.createObjectURL(file);
     var img = new Image();
+    var step = activeStep();
     img.onload = function () {
       var data = decode(img, img.naturalWidth, img.naturalHeight, 1400) || decode(img, img.naturalWidth, img.naturalHeight, 800);
-      URL.revokeObjectURL(url);
-      if (data) { showStatus(""); handleCode(data, true); }
-      else showStatus("この写真には解答用のラベルが見つかりませんでした。ラベルが大きく写るように撮り直してください。");
+      if (data && lookup(data)) { URL.revokeObjectURL(url); showStatus(""); handleCode(data, true); return; }
+      aiJudge(img, step).then(function (r) {
+        URL.revokeObjectURL(url);
+        if (activeStep() !== step || state.solved[step.id]) return;
+        var ok = !!(r && r.correct === true);
+        showJudge(ok);
+        if (ok) markSolved(current, false);
+        else if (r && r.seen) showStatus("写っていたもの：" + String(r.seen).slice(0, 60) + "。違うようだ。もう一度考えよう。");
+      }).catch(function (err) {
+        URL.revokeObjectURL(url);
+        var code = err && err.code;
+        if (code === "none" || code === "not_granted") showStatus("この写真には解答用のラベルが見つかりませんでした。ラベルが大きく写るように撮り直してください。");
+        else if (code === "rate_limited") showStatus("判定が混み合っています。少し待ってからもう一度撮ってください。");
+        else showStatus("判定できませんでした。もう一度撮ってください。");
+      });
     };
     img.onerror = function () { URL.revokeObjectURL(url); showStatus("写真を読み込めませんでした。"); };
     img.src = url;
