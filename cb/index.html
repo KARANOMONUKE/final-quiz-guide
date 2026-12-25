@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>THE FINAL QUIZ 映像</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111;color:#fff;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+header{width:100%;max-width:960px;padding:18px 16px 12px}
+header p{margin:0;font-size:12px;letter-spacing:.08em;color:#bbb}
+h1{margin:4px 0 0;font-size:22px}
+main{width:100%;max-width:960px;padding:0 16px 32px}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+#msg{margin:14px 0 0;font-size:15px;line-height:1.7;min-height:1.7em}
+#msg b{color:#ff5a4d}
+button{margin:14px 0 0;width:100%;padding:14px;font-size:16px;font-weight:700;color:#111;background:#fff;border:0;border-radius:6px}
+nav{margin:26px 0 0;display:flex;gap:10px}
+nav a{flex:1;padding:11px 0;text-align:center;font-size:14px;color:#fff;text-decoration:none;border:1px solid #666;border-radius:6px}
+nav a.on{background:#fff;color:#111;border-color:#fff;font-weight:700}
+</style>
+</head>
+<body>
+<header><p>THE FINAL QUIZ コンプリートブック</p><h1 id="ttl"></h1></header>
+<main>
+<video id="v" playsinline controls preload="metadata"></video>
+<p id="msg"></p>
+<button id="again" type="button">はじめから見る</button>
+<nav id="nav"></nav>
+</main>
+<script>
+var Q = {2:{at:11.87}, 3:{at:31.97}, 5:{at:38.57}};
+var n = parseInt(new URLSearchParams(location.search).get('q'), 10);
+if (!Q[n]) n = 2;
+var v = document.getElementById('v'), msg = document.getElementById('msg');
+document.getElementById('ttl').textContent = '第' + n + '問の映像';
+document.title = 'THE FINAL QUIZ 第' + n + '問の映像';
+v.src = '../videos/q' + n + '.mp4';
+var stopped = false;
+function ready(){ msg.textContent = '再生すると、クイズ王AIがボタンを押した所で止まります。'; }
+ready();
+v.addEventListener('timeupdate', function(){
+  if (!stopped && v.currentTime >= Q[n].at) {
+    stopped = true; v.pause(); v.currentTime = Q[n].at;
+    msg.innerHTML = '<b>ここでクイズ王AIがボタンを押しました。</b>答えは冊子の解答欄に書いてください。';
+  }
+});
+v.addEventListener('play', function(){ if (stopped) { v.pause(); } });
+v.addEventListener('seeking', function(){ if (v.currentTime > Q[n].at) v.currentTime = Q[n].at; });
+document.getElementById('again').addEventListener('click', function(){
+  stopped = false; v.currentTime = 0; ready(); v.play();
+});
+var nav = document.getElementById('nav');
+[2,3,5].forEach(function(k){
+  var a = document.createElement('a'); a.href = '?q=' + k; a.textContent = '第' + k + '問';
+  if (k === n) a.className = 'on'; nav.appendChild(a);
+});
+</script>
+</body>
+</html>
